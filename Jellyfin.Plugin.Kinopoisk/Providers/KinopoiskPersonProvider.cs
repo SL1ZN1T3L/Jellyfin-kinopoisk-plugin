@@ -15,6 +15,7 @@ namespace Jellyfin.Plugin.Kinopoisk.Providers;
 public class KinopoiskPersonProvider : IRemoteMetadataProvider<Person, PersonLookupInfo>
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskPersonProvider> _logger;
 
     /// <summary>
@@ -27,6 +28,7 @@ public class KinopoiskPersonProvider : IRemoteMetadataProvider<Person, PersonLoo
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -93,7 +95,7 @@ public class KinopoiskPersonProvider : IRemoteMetadataProvider<Person, PersonLoo
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 
     private static string? GetPersonOverview(Api.Models.KinopoiskPerson person)

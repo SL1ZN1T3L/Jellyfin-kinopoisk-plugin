@@ -12,22 +12,22 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+
     steps:
     - name: Checkout
       uses: actions/checkout@v4
-      
+
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: '8.0.x'
-        
+
     - name: Restore dependencies
       run: dotnet restore
-      
+
     - name: Build
       run: dotnet build -c Release --no-restore
-      
+
     - name: Get version
       id: version
       run: |
@@ -37,14 +37,14 @@ jobs:
           VERSION="1.0.0.${{ github.run_number }}"
         fi
         echo "version=$VERSION" >> $GITHUB_OUTPUT
-        
+
     - name: Package plugin
       run: |
         VERSION=${{ steps.version.outputs.version }}
-        mkdir -p dist/КиноПоиск_$VERSION
-        cp Jellyfin.Plugin.Kinopoisk/bin/Release/net8.0/Jellyfin.Plugin.Kinopoisk.dll dist/КиноПоиск_$VERSION/
-        
-        cat > dist/КиноПоиск_$VERSION/meta.json << EOF
+        mkdir -p "dist/КиноПоиск_$VERSION"
+        cp Jellyfin.Plugin.Kinopoisk/bin/Release/net8.0/Jellyfin.Plugin.Kinopoisk.dll "dist/КиноПоиск_$VERSION/"
+
+        cat > "dist/КиноПоиск_$VERSION/meta.json" << EOF
         {
           "guid": "a0ad3c8a-0e15-4c2f-8f5a-9c7b6d4e3f2a",
           "name": "КиноПоиск",
@@ -57,32 +57,139 @@ jobs:
           "status": "Active"
         }
         EOF
-        
+
         cd dist
-        zip -r Jellyfin.Plugin.Kinopoisk_$VERSION.zip КиноПоиск_$VERSION
-        
+        zip -r "Jellyfin.Plugin.Kinopoisk_$VERSION.zip" "КиноПоиск_$VERSION"
+
+    - name: Compute checksum
+      id: checksum
+      run: |
+        VERSION=${{ steps.version.outputs.version }}
+        CHECKSUM=$(sha256sum "dist/Jellyfin.Plugin.Kinopoisk_$VERSION.zip" | cut -d' ' -f1)
+        echo "checksum=$CHECKSUM" >> $GITHUB_OUTPUT
+        echo "SHA256: $CHECKSUM"
+
     - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
         name: jellyfin-plugin-kinopoisk
         path: dist/*.zip
-        
+
+    - name: Output version and checksum
+      run: |
+        echo "version=${{ steps.version.outputs.version }}"
+        echo "checksum=${{ steps.checksum.outputs.checksum }}"
+
   release:
     needs: build
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
-    
+
     steps:
     - name: Download artifact
       uses: actions/download-artifact@v4
       with:
         name: jellyfin-plugin-kinopoisk
         path: dist
-        
+
     - name: Create Release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@v2
       with:
         files: dist/*.zip
         generate_release_notes: true
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update-manifest:
+    needs: release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+    - name: Checkout main
+      uses: actions/checkout@v4
+      with:
+        ref: main
+        token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Get version
+      id: version
+      run: |
+        VERSION=${GITHUB_REF#refs/tags/v}
+        echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+    - name: Rebuild plugin package
+      run: |
+        dotnet build -c Release --no-restore
+        VERSION=${{ steps.version.outputs.version }}
+        mkdir -p "dist/КиноПоиск_$VERSION"
+        cp Jellyfin.Plugin.Kinopoisk/bin/Release/net8.0/Jellyfin.Plugin.Kinopoisk.dll "dist/КиноПоиск_$VERSION/"
+        cat > "dist/КиноПоиск_$VERSION/meta.json" << EOF
+        {
+          "guid": "a0ad3c8a-0e15-4c2f-8f5a-9c7b6d4e3f2a",
+          "name": "КиноПоиск",
+          "description": "Метаданные фильмов и сериалов с сайта КиноПоиск",
+          "overview": "Загружает метаданные с kinopoisk.ru",
+          "owner": "${{ github.repository_owner }}",
+          "category": "Metadata",
+          "version": "$VERSION",
+          "targetAbi": "10.9.0.0",
+          "status": "Active"
+        }
+        EOF
+        cd dist
+        zip -r "Jellyfin.Plugin.Kinopoisk_$VERSION.zip" "КиноПоиск_$VERSION"
+
+    - name: Compute checksum
+      id: checksum
+      run: |
+        VERSION=${{ steps.version.outputs.version }}
+        CHECKSUM=$(sha256sum "dist/Jellyfin.Plugin.Kinopoisk_$VERSION.zip" | cut -d' ' -f1)
+        echo "checksum=$CHECKSUM" >> $GITHUB_OUTPUT
+
+    - name: Update manifest.json
+      run: |
+        python3 << 'PYEOF'
+import json, datetime, sys
+
+version = "${{ steps.version.outputs.version }}"
+checksum = "${{ steps.checksum.outputs.checksum }}"
+repo = "${{ github.repository }}"
+
+with open("manifest.json", encoding="utf-8") as f:
+    manifest = json.load(f)
+
+plugin = manifest[0]
+versions = [v for v in plugin["versions"] if v["version"] != version]
+
+entry = {
+    "version": version,
+    "changelog": "См. примечания к релизу на GitHub.",
+    "targetAbi": "10.9.0.0",
+    "sourceUrl": f"https://github.com/{repo}/releases/download/v{version}/Jellyfin.Plugin.Kinopoisk_{version}.zip",
+    "checksum": checksum,
+    "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}
+
+plugin["versions"] = [entry] + versions
+
+with open("manifest.json", "w", encoding="utf-8") as f:
+    json.dump(manifest, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PYEOF
+
+    - name: Commit and push manifest.json
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add manifest.json
+        git commit -m "Update manifest.json for v${{ steps.version.outputs.version }}" || echo "No changes"
+        git push

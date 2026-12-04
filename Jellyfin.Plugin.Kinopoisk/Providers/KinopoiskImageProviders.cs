@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.Kinopoisk.Providers;
 public class KinopoiskMovieImageProvider : IRemoteImageProvider, IHasOrder
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskMovieImageProvider> _logger;
 
     /// <summary>
@@ -30,6 +31,7 @@ public class KinopoiskMovieImageProvider : IRemoteImageProvider, IHasOrder
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -132,7 +134,7 @@ public class KinopoiskMovieImageProvider : IRemoteImageProvider, IHasOrder
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 }
 
@@ -142,6 +144,7 @@ public class KinopoiskMovieImageProvider : IRemoteImageProvider, IHasOrder
 public class KinopoiskSeriesImageProvider : IRemoteImageProvider, IHasOrder
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskSeriesImageProvider> _logger;
 
     /// <summary>
@@ -154,6 +157,7 @@ public class KinopoiskSeriesImageProvider : IRemoteImageProvider, IHasOrder
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -252,7 +256,7 @@ public class KinopoiskSeriesImageProvider : IRemoteImageProvider, IHasOrder
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 }
 
@@ -262,6 +266,7 @@ public class KinopoiskSeriesImageProvider : IRemoteImageProvider, IHasOrder
 public class KinopoiskPersonImageProvider : IRemoteImageProvider, IHasOrder
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskPersonImageProvider> _logger;
 
     /// <summary>
@@ -274,6 +279,7 @@ public class KinopoiskPersonImageProvider : IRemoteImageProvider, IHasOrder
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -322,6 +328,6 @@ public class KinopoiskPersonImageProvider : IRemoteImageProvider, IHasOrder
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 }

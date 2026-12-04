@@ -86,75 +86,91 @@ public class KinopoiskApiClient : IDisposable
     private async Task<T?> GetAsync<T>(string endpoint, CancellationToken cancellationToken) where T : class
     {
         var cacheKey = $"kp_{endpoint}";
-        
+
         if (_cache.TryGetValue(cacheKey, out T? cachedResult))
         {
             _logger.LogDebug("Cache hit for {Endpoint}", endpoint);
             return cachedResult;
         }
 
-        await WaitForRateLimitAsync(cancellationToken).ConfigureAwait(false);
-
-        var token = GetApiToken();
-        if (string.IsNullOrEmpty(token))
+        const int maxRetries = 2;
+        for (var attempt = 0; attempt <= maxRetries; attempt++)
         {
-            _logger.LogWarning("Kinopoisk API token is not configured");
-            return null;
-        }
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-            request.Headers.Add("X-API-KEY", token);
-
-            _logger.LogDebug("Requesting {Endpoint}", endpoint);
-            
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            var token = GetApiToken();
+            if (string.IsNullOrEmpty(token))
             {
-                _logger.LogWarning("Rate limit exceeded for Kinopoisk API");
-                // Wait and retry once
-                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
-                return await GetAsync<T>(endpoint, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                _logger.LogDebug("Resource not found: {Endpoint}", endpoint);
+                _logger.LogWarning("Kinopoisk API token is not configured");
                 return null;
             }
 
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogError("Kinopoisk API error {StatusCode}: {Content}", response.StatusCode, content);
-                return null;
-            }
+                await WaitForRateLimitAsync(cancellationToken).ConfigureAwait(false);
 
-            var result = await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken).ConfigureAwait(false);
-            
-            if (result != null)
-            {
-                var cacheOptions = new MemoryCacheEntryOptions
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                request.Headers.Add("X-API-KEY", token);
+
+                _logger.LogDebug("Requesting {Endpoint} (attempt {Attempt})", endpoint, attempt + 1);
+
+                using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
-                    AbsoluteExpirationRelativeToNow = GetCacheDuration()
-                };
-                _cache.Set(cacheKey, result, cacheOptions);
-            }
+                    if (attempt < maxRetries)
+                    {
+                        var backoff = TimeSpan.FromSeconds(Math.Pow(2, attempt + 1));
+                        _logger.LogWarning("Rate limit exceeded, retrying {Endpoint} in {Seconds}s", endpoint, backoff.TotalSeconds);
+                        await Task.Delay(backoff, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
 
-            return result;
+                    _logger.LogError("Kinopoisk API rate limit exceeded after {Attempts} attempts", maxRetries + 1);
+                    return null;
+                }
+
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    _logger.LogDebug("Resource not found: {Endpoint}", endpoint);
+                    return null;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    _logger.LogError("Kinopoisk API error {StatusCode}: {Content}", response.StatusCode, content);
+                    return null;
+                }
+
+                var result = await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken).ConfigureAwait(false);
+
+                if (result != null)
+                {
+                    _cache.Set(cacheKey, result, new MemoryCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = GetCacheDuration()
+                    });
+                }
+
+                return result;
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "HTTP error requesting {Endpoint}", endpoint);
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, "JSON parsing error for {Endpoint}", endpoint);
+                return null;
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("Request to {Endpoint} timed out", endpoint);
+                return null;
+            }
         }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "HTTP error requesting {Endpoint}", endpoint);
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "JSON parsing error for {Endpoint}", endpoint);
-            return null;
-        }
+
+        return null;
     }
 
     /// <summary>

@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.Kinopoisk.Providers;
 public partial class KinopoiskSeriesProvider : IRemoteMetadataProvider<Series, SeriesInfo>
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskSeriesProvider> _logger;
 
     [GeneratedRegex(@"kp-?(\d+)", RegexOptions.IgnoreCase)]
@@ -33,6 +34,7 @@ public partial class KinopoiskSeriesProvider : IRemoteMetadataProvider<Series, S
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -48,14 +50,22 @@ public partial class KinopoiskSeriesProvider : IRemoteMetadataProvider<Series, S
         
         if (kinopoiskId == 0)
         {
+            // Try to search by name
             var searchResults = await _apiClient.SearchFilmsAsync(info.Name, cancellationToken).ConfigureAwait(false);
-            var matchingFilm = searchResults?.Films?
+            var candidates = searchResults?.Films?
                 .Where(f => f.Type == "TV_SERIES" || f.Type == "MINI_SERIES" || f.Type == "TV_SHOW")
-                .FirstOrDefault(f => 
-                    (info.Year == null || f.Year == info.Year.ToString()) &&
-                    (MatchesName(f.NameRu, info.Name) || 
-                     MatchesName(f.NameEn, info.Name) || 
-                     MatchesName(f.NameOriginal, info.Name)));
+                .ToList();
+
+            var yearMatches = candidates?
+                .Where(f => info.Year == null || f.Year == info.Year.ToString())
+                .ToList();
+
+            // Exact name match first, then fallback to first result with matching year
+            var matchingFilm = yearMatches?.FirstOrDefault(f =>
+                    MatchesName(f.NameRu, info.Name) ||
+                    MatchesName(f.NameEn, info.Name) ||
+                    MatchesName(f.NameOriginal, info.Name))
+                ?? yearMatches?.FirstOrDefault();
 
             if (matchingFilm != null)
             {
@@ -173,7 +183,7 @@ public partial class KinopoiskSeriesProvider : IRemoteMetadataProvider<Series, S
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 
     private static int GetKinopoiskId(SeriesInfo info)
@@ -203,10 +213,17 @@ public partial class KinopoiskSeriesProvider : IRemoteMetadataProvider<Series, S
         if (string.IsNullOrEmpty(filmName) || string.IsNullOrEmpty(searchName))
             return false;
 
-        return filmName.Equals(searchName, StringComparison.OrdinalIgnoreCase) ||
-               filmName.Contains(searchName, StringComparison.OrdinalIgnoreCase) ||
-               searchName.Contains(filmName, StringComparison.OrdinalIgnoreCase);
+        if (filmName.Equals(searchName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var a = Normalize(filmName);
+        var b = Normalize(searchName);
+        return a.Contains(b, StringComparison.OrdinalIgnoreCase) ||
+               b.Contains(a, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string Normalize(string name) =>
+        new string(name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
 
     private static string CapitalizeFirstLetter(string input)
     {

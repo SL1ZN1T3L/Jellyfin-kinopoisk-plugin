@@ -15,6 +15,7 @@ namespace Jellyfin.Plugin.Kinopoisk.Providers;
 public class KinopoiskEpisodeProvider : IRemoteMetadataProvider<Episode, EpisodeInfo>
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskEpisodeProvider> _logger;
 
     /// <summary>
@@ -27,6 +28,7 @@ public class KinopoiskEpisodeProvider : IRemoteMetadataProvider<Episode, Episode
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -109,7 +111,7 @@ public class KinopoiskEpisodeProvider : IRemoteMetadataProvider<Episode, Episode
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 }
 
@@ -119,6 +121,7 @@ public class KinopoiskEpisodeProvider : IRemoteMetadataProvider<Episode, Episode
 public class KinopoiskSeasonProvider : IRemoteMetadataProvider<Season, SeasonInfo>
 {
     private readonly KinopoiskApiClient _apiClient;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<KinopoiskSeasonProvider> _logger;
 
     /// <summary>
@@ -131,6 +134,7 @@ public class KinopoiskSeasonProvider : IRemoteMetadataProvider<Season, SeasonInf
         ILogger<KinopoiskApiClient> apiLogger)
     {
         _apiClient = new KinopoiskApiClient(httpClientFactory, cache, apiLogger);
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
 
@@ -196,6 +200,6 @@ public class KinopoiskSeasonProvider : IRemoteMetadataProvider<Season, SeasonInf
     /// <inheritdoc />
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
     {
-        return new HttpClient().GetAsync(new Uri(url), cancellationToken);
+        return _httpClientFactory.CreateClient().GetAsync(new Uri(url), cancellationToken);
     }
 }
