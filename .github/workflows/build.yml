@@ -156,35 +156,7 @@ jobs:
         echo "checksum=$CHECKSUM" >> $GITHUB_OUTPUT
 
     - name: Update manifest.json
-      run: |
-        python3 << 'PYEOF'
-import json, datetime, sys
-
-version = "${{ steps.version.outputs.version }}"
-checksum = "${{ steps.checksum.outputs.checksum }}"
-repo = "${{ github.repository }}"
-
-with open("manifest.json", encoding="utf-8") as f:
-    manifest = json.load(f)
-
-plugin = manifest[0]
-versions = [v for v in plugin["versions"] if v["version"] != version]
-
-entry = {
-    "version": version,
-    "changelog": "См. примечания к релизу на GitHub.",
-    "targetAbi": "10.9.0.0",
-    "sourceUrl": f"https://github.com/{repo}/releases/download/v{version}/Jellyfin.Plugin.Kinopoisk_{version}.zip",
-    "checksum": checksum,
-    "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-}
-
-plugin["versions"] = [entry] + versions
-
-with open("manifest.json", "w", encoding="utf-8") as f:
-    json.dump(manifest, f, ensure_ascii=False, indent=2)
-    f.write("\n")
-PYEOF
+      run: python3 .github/workflows/update_manifest.py "${{ steps.version.outputs.version }}" "${{ steps.checksum.outputs.checksum }}" "${{ github.repository }}"
 
     - name: Commit and push manifest.json
       run: |
