@@ -20,7 +20,7 @@ entry = {
     "changelog": "См. примечания к релизу на GitHub.",
     "targetAbi": "10.9.0.0",
     "sourceUrl": f"https://github.com/{repo}/releases/download/v{version}/Jellyfin.Plugin.Kinopoisk_{version}.zip",
-    "checksum": checksum,
+    "checksum": "sha256:" + checksum,
     "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
 }
 
