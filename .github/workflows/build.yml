@@ -68,9 +68,9 @@ jobs:
       id: checksum
       run: |
         VERSION=${{ steps.version.outputs.version }}
-        CHECKSUM=$(sha256sum "dist/Jellyfin.Plugin.Kinopoisk_$VERSION.zip" | cut -d' ' -f1)
+        CHECKSUM=$(md5sum "dist/Jellyfin.Plugin.Kinopoisk_$VERSION.zip" | cut -d' ' -f1)
         echo "checksum=$CHECKSUM" >> $GITHUB_OUTPUT
-        echo "SHA256: $CHECKSUM"
+        echo "MD5: $CHECKSUM"
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
